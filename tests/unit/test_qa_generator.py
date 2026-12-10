@@ -177,3 +177,12 @@ def test_process_document(patch_config):
     assert "qa_pairs" in result
     assert result["summary"] == "This is a summary of the document."
     assert len(result["qa_pairs"]) == 2
+
+@pytest.mark.unit
+def test_generate_qa_pairs_empty_document(patch_config):
+    """Empty documents produce no QA pairs without calling the model."""
+    mock_client = MagicMock()
+    generator = QAGenerator(client=mock_client)
+
+    assert generator.generate_qa_pairs("", "", num_pairs=25) == []
+    mock_client.batch_completion.assert_not_called()

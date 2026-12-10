@@ -106,6 +106,9 @@ class QAGenerator:
             print(f"Document split into {len(chunks)} chunks")
             print(f"Using batch size of {batch_size}")
         
+        if not chunks:
+            return []
+
         all_qa_pairs = []
         pairs_per_chunk = max(1, round(num_pairs / len(chunks)))
         
