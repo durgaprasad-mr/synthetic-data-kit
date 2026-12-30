@@ -174,3 +174,56 @@ def test_process_directory(patch_config, test_env):
             os.rmdir(output_dir)
         except:
             pass
+
+
+@pytest.mark.integration
+def test_qa_output_write_failure_is_reported(tmp_path):
+    """QA creation must not return a successful path when the write fails."""
+    input_path = tmp_path / "document.txt"
+    input_path.write_text("Sample text.", encoding="utf-8")
+    output_dir = tmp_path / "generated"
+    output_dir.mkdir()
+
+    # A directory at the target file path makes open(..., "w") fail reliably.
+    (output_dir / "document_qa_pairs.json").mkdir()
+    result = {"qa_pairs": [{"question": "What?", "answer": "Sample text."}]}
+
+    with patch.object(create, "LLMClient"), patch.object(create, "QAGenerator") as qa:
+        qa.return_value.process_documents.return_value = result
+        with pytest.raises(OSError):
+            create.process_file(
+                file_path=str(input_path), output_dir=str(output_dir), num_pairs=1
+            )
+        qa.return_value.process_documents.assert_called_once()
+
+
+@pytest.mark.integration
+def test_qa_directory_counts_failed_writes(tmp_path):
+    """A failed QA save should be counted separately from successful saves."""
+    import json
+
+    from synthetic_data_kit.utils.directory_processor import process_directory_create
+
+    input_dir = tmp_path / "parsed"
+    input_dir.mkdir()
+    for name in ("blocked", "healthy"):
+        (input_dir / f"{name}.txt").write_text("Sample text.", encoding="utf-8")
+
+    output_dir = tmp_path / "generated"
+    output_dir.mkdir()
+    (output_dir / "blocked_qa_pairs.json").mkdir()
+
+    result = {"qa_pairs": [{"question": "What?", "answer": "Sample text."}]}
+    with patch.object(create, "LLMClient"), patch.object(create, "QAGenerator") as qa:
+        qa.return_value.process_documents.return_value = result
+        results = process_directory_create(
+            directory=str(input_dir), output_dir=str(output_dir), num_pairs=1
+        )
+
+    assert results["total_files"] == 2
+    assert results["failed"] == 1
+    assert results["successful"] == 1
+    assert results["errors"][0]["input_file"] == str(input_dir / "blocked.txt")
+    assert results["results"][0]["input_file"] == str(input_dir / "healthy.txt")
+    with (output_dir / "healthy_qa_pairs.json").open(encoding="utf-8") as f:
+        assert json.load(f) == result
